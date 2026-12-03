@@ -22,6 +22,7 @@
 #import "WaylandProtocol.h"
 #import <Foundation/NSString.h>
 #include <elfcalls.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <sys/mman.h>
 #include <stdio.h>
@@ -33,6 +34,32 @@ extern struct elf_calls *_elfcalls;
 
 struct WaylandLibrary WL;
 
+#if defined(DARLING_NATIVE_KERNEL)
+// Native kernel: no ELF loader. The libraries are Mach-O builds in /usr/lib/native
+// (src/native/macho), each file named by its install name: libwayland-client.so.0 is
+// /usr/lib/native/libwayland-client.0.dylib. dyld loads them.
+static void *openLibrary(const char *name) {
+    char path[256];
+    const char *so = strstr(name, ".so.");
+    if (so == NULL || snprintf(path, sizeof(path), "/usr/lib/native/%.*s.%s.dylib",
+                               (int) (so - name), name, so + 4) >= (int) sizeof(path))
+        return NULL;
+    void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (handle == NULL) {
+        const char *error = dlerror();
+        NSLog(@"Wayland backend: cannot load %s: %s", path,
+              error ? error : "unknown error");
+    }
+    return handle;
+}
+
+static bool resolve(void *handle, const char *name, void **slot) {
+    *slot = dlsym(handle, name);
+    if (*slot == NULL)
+        NSLog(@"Wayland backend: missing native function %s", name);
+    return *slot != NULL;
+}
+#else
 static void *openLibrary(const char *name) {
     void *handle = _elfcalls->dlopen(name);
     if (handle == NULL) {
@@ -49,6 +76,7 @@ static bool resolve(void *handle, const char *name, void **slot) {
         NSLog(@"Wayland backend: missing native function %s", name);
     return *slot != NULL;
 }
+#endif
 
 // A string preference of the user's org.darlinghq.AppKit domain, copied into buf. These
 // are Darling's own settings for behaviour macOS does not have.
@@ -107,10 +135,12 @@ bool WaylandLibraryLoad(void) {
         return loaded > 0;
     loaded = -1;
 
+#if !defined(DARLING_NATIVE_KERNEL)
     if (_elfcalls == NULL) {
         NSLog(@"Wayland backend: native library loading isn't available");
         return false;
     }
+#endif
 
     void *handle = openLibrary("libwayland-client.so.0");
     if (handle == NULL)
@@ -144,7 +174,12 @@ bool WaylandLibraryLoad(void) {
     WAYLAND_EGL_FUNCTIONS(WAYLAND_RESOLVE_EGL)
 #undef WAYLAND_RESOLVE_EGL
 
+#if defined(DARLING_NATIVE_KERNEL)
+    // Darwin has no memfd_create: the shm_open path below.
+    WL.memfd_create = NULL;
+#else
     WL.memfd_create = _elfcalls->dlsym(NULL, "memfd_create");
+#endif
 
     loaded = 1;
     return true;

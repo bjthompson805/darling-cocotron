@@ -157,8 +157,14 @@ FT_Library O2FontSharedFreeTypeLibrary() {
 // directory and its own root at the prefix. libsystem_kernel resolves guest
 // paths to host paths; the reverse mapping follows from where the guest root
 // resolves to.
+#if defined(DARLING_NATIVE_KERNEL)
+// Native kernel: FreeType and fontconfig are Mach-O libraries in this process and see
+// the paths it sees, so there is nothing to map (no vchroot, no emulation layer).
+#define __darling_vchroot_expand ((int (*)(const char *, char *)) NULL)
+#else
 extern int __darling_vchroot_expand(const char *path, char *out)
         __attribute__((weak_import));
+#endif
 
 static const char hostRootInGuest[] = "/Volumes/SystemRoot";
 

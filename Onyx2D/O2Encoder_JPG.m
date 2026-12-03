@@ -105,7 +105,9 @@ void O2JPGEncoderWriteImage(O2JPGEncoderRef self, O2ImageRef image,
 
     jpeg_destroy_compress(&cinfo);
 
-#ifndef DARLING
+#if !defined(DARLING) || defined(DARLING_NATIVE_KERNEL)
+    // Native kernel: libjpeg is a Mach-O build (src/native/macho), and
+    // jpeg_mem_dest allocated outbuffer with libSystem's malloc.
     free(outbuffer);
 #else
 #include <elfcalls.h>

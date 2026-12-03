@@ -8,6 +8,7 @@
 #import <Foundation/NSString.h>
 
 #include <elfcalls.h>
+#include <dlfcn.h>
 #include <stdlib.h>
 #include <string.h>
 #include <xkbcommon/xkbcommon-compose.h>
@@ -52,6 +53,15 @@ static bool loadLibrary(void) {
     if (loaded != 0)
         return loaded > 0;
     loaded = -1;
+#if defined(DARLING_NATIVE_KERNEL)
+    // Native kernel: the Mach-O build of libxkbcommon (src/native/macho), through dyld.
+    void *handle = dlopen("/usr/lib/native/libxkbcommon.0.dylib", RTLD_NOW | RTLD_LOCAL);
+    if (handle == NULL)
+        return false;
+#define RESOLVE(name)                                                                                                  \
+    if ((XKB.name = dlsym(handle, #name)) == NULL)                                                                     \
+        return false;
+#else
     if (_elfcalls == NULL)
         return false;
     void *handle = _elfcalls->dlopen("libxkbcommon.so.0");
@@ -60,6 +70,7 @@ static bool loadLibrary(void) {
 #define RESOLVE(name)                                                                                                  \
     if ((XKB.name = _elfcalls->dlsym(handle, #name)) == NULL)                                                          \
         return false;
+#endif
     XKB_COMPOSE_FUNCTIONS(RESOLVE)
 #undef RESOLVE
     loaded = 1;
