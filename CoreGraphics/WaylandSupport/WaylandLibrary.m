@@ -24,6 +24,7 @@
 #include <elfcalls.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <sys/mman.h>
 #include <stdio.h>
 #include <string.h>
@@ -723,6 +724,21 @@ int WaylandCreateAnonymousFile(size_t size) {
     if (WL.memfd_create != NULL)
         fd = WL.memfd_create("darling-wayland-shm", 1 /* MFD_CLOEXEC */);
 
+#if defined(DARLING_NATIVE_KERNEL)
+    // Native kernel: Darwin's own shm_open (close-on-exec, as xnu's). Names
+    // are at most 31 characters there (PSHMNAMLEN).
+    if (fd < 0) {
+        static unsigned counter;
+        char name[32];
+
+        for (int attempt = 0; fd < 0 && attempt < 16; attempt++) {
+            snprintf(name, sizeof(name), "/dwl-%d-%u", getpid(), counter++);
+            fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
+        }
+        if (fd >= 0)
+            shm_unlink(name);
+    }
+#else
     if (fd < 0 && _elfcalls->shm_open != NULL) {
         static unsigned counter;
         char name[64];
@@ -737,6 +753,7 @@ int WaylandCreateAnonymousFile(size_t size) {
         if (fd >= 0)
             _elfcalls->shm_unlink(name);
     }
+#endif
 
     if (fd < 0) {
         NSLog(@"Wayland backend: neither memfd_create nor shm_open gave shared "
