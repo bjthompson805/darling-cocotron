@@ -455,6 +455,8 @@ static CGColorSpaceRef ExtendedSpaceForEDR(CGColorSpaceRef space, BOOL wantsEDR)
     surface->window = 0;
     surface->surface = metal->surface;
     surface->pixelSize = [self pixelSizeForMetalSurfaceFrame: frame];
+    // the viewport's destination is the frame (-placeMetalSurface:frame:)
+    surface->scalesBuffers = metal->viewport != NULL;
 }
 
 // The role of a Metal layer's surface: a desynchronized subsurface of the parent window, which

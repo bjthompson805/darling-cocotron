@@ -53,6 +53,10 @@ typedef struct CANativeSurface {
     // Size of the surface in device pixels; this is the size of the drawables
     // a Vulkan swapchain on it can give.
     CGSize pixelSize;
+    // Whether the surface shows a buffer of any size scaled to its frame (a
+    // Wayland surface with a wp_viewport destination), so drawables need not
+    // be pixelSize.
+    BOOL scalesBuffers;
 } CANativeSurface;
 
 @protocol CAMetalLayerSurfaceProvider <NSObject>

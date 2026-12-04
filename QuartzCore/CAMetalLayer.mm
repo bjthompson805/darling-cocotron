@@ -809,6 +809,29 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 	// Without the composited path (DARLING_METAL_COMPOSITED) a layer has
 	// drawables only while it presents through a swapchain: from the first
 	// render pass of its window on, as long as it can be on a plane of its own.
+	// Asked before that pass: on the main thread, which runs the passes, the
+	// layer's part of one is done now; another thread asks for one and waits
+	// for the swapchain as it would for a drawable.
+	if ([NSThread isMainThread]) {
+		[self prepareRender];
+	} else {
+		NSDate* endTime = [NSDate dateWithTimeIntervalSinceNow: 1];
+		for (;;) {
+			[self performSelectorOnMainThread: @selector(display) withObject: nil waitUntilDone: NO];
+			NSDate* step = [NSDate dateWithTimeIntervalSinceNow: 0.1];
+			[_drawableCondition lock];
+			if (![self presentsThroughSwapchain]) {
+				[_drawableCondition waitUntilDate: _allowsNextDrawableTimeout ? [step earlierDate: endTime] : step];
+			}
+			[_drawableCondition unlock];
+			if ([self presentsThroughSwapchain] || (_allowsNextDrawableTimeout && [endTime timeIntervalSinceNow] <= 0)) {
+				break;
+			}
+		}
+	}
+	if ([self presentsThroughSwapchain]) {
+		return [self nextSwapchainDrawable];
+	}
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{
 		NSLog(@"CAMetalLayer: no drawable: the layer does not present through a swapchain "
@@ -894,7 +917,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 // presents through one. Called without the drawable lock held. It presents through a swapchain when the
 // layer may be on a plane of its own (nothing is drawn over it, see -prepareRender), the context's native
 // window can give it a surface of its own, the device can present to that, and the drawables are the size
-// of that surface (a swapchain cannot give any other size).
+// of that surface or the surface scales its buffers to its frame.
 - (BOOL)updateSwapchain
 {
 	CALayerContext* context = NS_EXTRA(CALayer, self)->_context;
@@ -931,22 +954,19 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 
 	CGRect frame = [self frameInContext];
 
-	// A swapchain cannot give drawables of any other size than its window's, so a layer that asks for
-	// another (a drawableSize that differs from the view's size in pixels) is left to the OpenGL path.
+	// A drawableSize that differs from the view's size in pixels: a surface that scales its buffers to
+	// its frame (CANativeSurface.scalesBuffers) shows drawables of that size; on any other, a swapchain
+	// cannot give drawables of another size than its window's, and the layer is left to the OpenGL path.
 	CGSize pixelSize = [subwindow pixelSizeForMetalSurfaceFrame: frame];
-	if (fabs(pixelSize.width - _drawableSize.width) >= 1 || fabs(pixelSize.height - _drawableSize.height) >= 1) {
-		if (swapchain) {
-			swapchain.reset();
-			[self tearDownSwapchain];
-		}
-		return NO;
-	}
+	const BOOL sizeMatches = fabs(pixelSize.width - _drawableSize.width) < 1 &&
+	                         fabs(pixelSize.height - _drawableSize.height) < 1;
 
 	CANativeSurface surface = {};
 
 	const IndiumKit::ColorSpace colorSpace = indiumColorSpace(_colorspace);
 	if (swapchain) {
-		if (![subwindow updateMetalSurface: &surface forLayer: self frame: frame]) {
+		if (![subwindow updateMetalSurface: &surface forLayer: self frame: frame] ||
+		    (!sizeMatches && !surface.scalesBuffers)) {
 			swapchain.reset();
 			[self tearDownSwapchain];
 			return NO;
@@ -968,6 +988,11 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 			_refusedDevice = _device;
 			return NO;
 		}
+		if (!sizeMatches && !surface.scalesBuffers) {
+			// not refused: a later drawableSize or frame may match
+			[subwindow destroyMetalSurfaceForLayer: self];
+			return NO;
+		}
 
 		VkSurfaceKHR vulkanSurface = VK_NULL_HANDLE;
 		auto device = ((MTLDeviceInternal*)_device).device;
@@ -984,7 +1009,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 		}
 
 		if (vulkanSurface != VK_NULL_HANDLE) {
-			swapchain = IndiumKit::Layer::make(vulkanSurface, device, surface.pixelSize.width, surface.pixelSize.height);
+			swapchain = IndiumKit::Layer::make(vulkanSurface, device, _drawableSize.width, _drawableSize.height);
 			if (!swapchain) {
 				// the layer takes the surface only when it succeeds
 				IndiumKit::destroySurface(vulkanSurface);
@@ -1020,7 +1045,8 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 		}
 	}
 
-	swapchain->setFramebufferSize(surface.pixelSize.width, surface.pixelSize.height);
+	// the drawables are drawableSize: the surface's own size, or one it scales to its frame
+	swapchain->setFramebufferSize(_drawableSize.width, _drawableSize.height);
 	swapchain->setImageCount(_maximumDrawableCount);
 	swapchain->setFramebufferOnly(_framebufferOnly);
 	swapchain->setDisplaySyncEnabled(_displaySyncEnabled);
@@ -1031,6 +1057,11 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 		_surfaceFrame = frame;
 		_nativeSurface = surface;
 	}
+
+	// a -nextDrawable waiting for the layer's first swapchain
+	[_drawableCondition lock];
+	[_drawableCondition broadcast];
+	[_drawableCondition unlock];
 
 	return YES;
 }
