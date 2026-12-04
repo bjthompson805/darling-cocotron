@@ -58,7 +58,8 @@ void CAMetalZeroCopyGetStatus(CAMetalZeroCopyStatus* status);
 }
 #endif
 
-#if defined(__cplusplus) && DARLING_METAL_ENABLED
+/* the composited path's, on the Vulkan Indium (CAMetalDrawableInternal.h) */
+#if defined(__cplusplus) && DARLING_METAL_ENABLED && DARLING_METAL_COMPOSITED
 
 #include <OpenGL/gl.h>
 #include <OpenGL/OpenGL.h>

@@ -29,25 +29,9 @@
 
 #include <OpenGL/gl.h>
 #include <OpenGL/glext.h>
-#include <indium/indium.private.hpp>
-
-#include "CAMetalDrawableGLProbe.h"
-#include "CAMetalZeroCopy.h"
 
 #include <atomic>
 #include <cstring>
-
-namespace DynamicVK = Indium::DynamicVK;
-
-static void reportGLErrors(void) {
-#if 0
-	GLenum err;
-
-	while ((err = glGetError()) != GL_NO_ERROR) {
-		printf("*** OPENGL ERROR: %d ***\n", err);
-	}
-#endif
-};
 
 //
 // helper classes
@@ -107,6 +91,27 @@ public:
 	T get() const {
 		return objc_loadWeak(&_ref);
 	};
+};
+
+// The composited path, on the Vulkan Indium (CAMetalDrawableInternal.h,
+// DARLING_METAL_COMPOSITED); the swapchain drawable after it is built either
+// way.
+#if DARLING_METAL_COMPOSITED
+#include <indium/indium.private.hpp>
+
+#include "CAMetalDrawableGLProbe.h"
+#include "CAMetalZeroCopy.h"
+
+namespace DynamicVK = Indium::DynamicVK;
+
+static void reportGLErrors(void) {
+#if 0
+	GLenum err;
+
+	while ((err = glGetError()) != GL_NO_ERROR) {
+		printf("*** OPENGL ERROR: %d ***\n", err);
+	}
+#endif
 };
 
 //
@@ -1245,6 +1250,7 @@ bool CAMetalDrawableActual::waitForRenderingOnCPU() {
 	_semaphore = nullptr;
 	return true;
 };
+#endif /* DARLING_METAL_COMPOSITED */
 
 //
 // swapchain drawable

@@ -106,6 +106,20 @@ else()
 	set(QUARTZCORE_LINK_INDIUM_PRIVATE "")
 endif()
 
+# Native kernel with the native AGX Indium (src/external/metal's METAL_AGX:
+# configured after this directory, so the same test here). Its
+# libindium_agx.dylib implements IndiumKit too, so CAMetalLayer presents
+# through a swapchain on the window's surface; the composited path
+# (CAMetalDrawableActual, CAMetalZeroCopy*) is written on the Vulkan
+# Indium's internals and is built only with it (DARLING_METAL_COMPOSITED).
+set(QUARTZCORE_METAL_AGX OFF)
+if (DARLING_NATIVE_KERNEL AND DARLING_NATIVE_MACHO_LIBS AND
+    EXISTS "${DARLING_NATIVE_MACHO_LIBS}/usr/lib/native/libindium_agx.dylib")
+	set(QUARTZCORE_METAL_AGX ON)
+	list(REMOVE_ITEM QuartzCore_sources CAMetalZeroCopy.mm CAMetalZeroCopyEGL.mm CAMetalZeroCopySelfTest.mm)
+	set(QUARTZCORE_LINK_INDIUM_PRIVATE indium)
+endif()
+
 add_framework(QuartzCore
 	FAT
 	CURRENT_VERSION
@@ -148,3 +162,15 @@ target_include_directories(QuartzCore PUBLIC
 target_include_directories(QuartzCore PRIVATE
 	private-include
 )
+
+if (BUILD_METAL)
+	target_compile_definitions(QuartzCore PRIVATE DARLING_METAL_COMPOSITED=1)
+endif()
+if (QUARTZCORE_METAL_AGX)
+	# IndiumKit's headers (its VkSurfaceKHR) want the Khronos Vulkan headers
+	# only, which the native stage has on their own (build-native-libs.sh
+	# build_khronos)
+	target_include_directories(QuartzCore PRIVATE
+		"${DARLING_NATIVE_MACHO_LIBS}/usr/lib/native/include/khronos-vulkan"
+	)
+endif()

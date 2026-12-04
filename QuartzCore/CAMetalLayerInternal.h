@@ -99,9 +99,12 @@ namespace IndiumKit {
 	BOOL _planeAllowed;
 }
 
+#if DARLING_METAL_COMPOSITED
+// the composited drawables' (CAMetalDrawableInternal.h)
 - (void)queuePresent: (NSUInteger)drawableID;
 - (void)releaseDrawable: (NSUInteger)drawableID;
 - (void)releaseDisplayedDrawable;
+#endif
 // A drawable from the swapchain is no longer in use.
 - (void)releaseSwapchainDrawable;
 // Whether the layer presents through a swapchain on a native window.

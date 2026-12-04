@@ -716,6 +716,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 		return [self nextSwapchainDrawable];
 	}
 
+#if DARLING_METAL_COMPOSITED
 	std::shared_ptr<CAMetalDrawableActual> drawable = nullptr;
 
 	[_drawableCondition lock];
@@ -804,6 +805,18 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 	[_drawableCondition unlock];
 
 	return [[[CAMetalDrawableInternal alloc] initWithLayer: self drawable: drawable] autorelease];
+#else
+	// Without the composited path (DARLING_METAL_COMPOSITED) a layer has
+	// drawables only while it presents through a swapchain: from the first
+	// render pass of its window on, as long as it can be on a plane of its own.
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		NSLog(@"CAMetalLayer: no drawable: the layer does not present through a swapchain "
+		      "(not in a window yet, covered, or a size other than its surface's), and "
+		      "composited presentation needs the Vulkan Indium");
+	});
+	return nil;
+#endif
 }
 
 
@@ -1090,6 +1103,8 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 	[_drawableCondition unlock];
 }
 
+#if DARLING_METAL_COMPOSITED
+// The composited drawables' (CAMetalDrawableActual) side of the layer.
 - (void)queuePresent: (NSUInteger)drawableID
 {
 	std::shared_ptr<CAMetalDrawableActual> overflowed;
@@ -1149,6 +1164,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 	[_drawableCondition signal];
 	[_drawableCondition unlock];
 }
+#endif /* DARLING_METAL_COMPOSITED */
 
 // Creates the texture the compositor draws the layer from, in the current GL
 // context.
@@ -1171,6 +1187,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 	// decided before the drawable lock is taken, as dropping a swapchain takes it
 	BOOL swapchain = [self updateSwapchain];
 
+#if !DARLING_METAL_COMPOSITED
+	// the swapchain is the only way to present (CAMetalDrawableInternal.h)
+	(void)swapchain;
+#else
 	[_drawableCondition lock];
 
 	// drop all queued presentations
@@ -1252,6 +1272,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 	}
 
 	CGLSetCurrentContext(prev);
+#endif /* DARLING_METAL_COMPOSITED */
 }
 
 // Whether a present is queued that -prepareRender has not composited yet. The
@@ -1301,6 +1322,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 		}
 	}
 
+#if DARLING_METAL_COMPOSITED
 	// The zero-copy path failed (and said why): the drawables made for it are made again for the CPU path.
 	if (_drawablesUseDMABuf && CAMetalZeroCopyFailed()) {
 		_drawablesUseDMABuf = NO;
@@ -1382,6 +1404,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 		}
 		_lastPresentedDrawable = drawable;
 	}
+#endif /* DARLING_METAL_COMPOSITED */
 }
 
 // Reads the colours at the centres of the four quadrants of the layer's texture, for tests (see -copyCompositedSamples:).
@@ -1486,6 +1509,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 	//
 	// FIXME: if we're the layer for a root view, this won't be called (i think) so we'll just be leaked.
 	//        we'll probably have to add another private method to be called when the layer is released externally (e.g. by the layer context).
+#if DARLING_METAL_COMPOSITED
 	@synchronized(self) {
 		if (_lastPresentedDrawable) {
 			// no way to tell if it was actually presented or not, so assume it was dropped
@@ -1493,6 +1517,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 			_lastPresentedDrawable = nullptr;
 		}
 	}
+#endif
 	[super removeFromSuperlayer];
 }
 
@@ -1513,7 +1538,9 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
 	CGLContextObj prev = CGLGetCurrentContext();
 	if (previous.glContext) {
 		CGLSetCurrentContext(previous.glContext);
+#if DARLING_METAL_COMPOSITED
 		CAMetalZeroCopyFlushDeferredGLObjects(previous.glContext);
+#endif
 		if (_tex != 0) {
 			glDeleteTextures(1, &_tex);
 		}

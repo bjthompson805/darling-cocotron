@@ -25,10 +25,18 @@
 
 #if DARLING_METAL_ENABLED
 
+// DARLING_METAL_COMPOSITED: the composited path (CAMetalDrawableTexture,
+// CAMetalDrawableActual), written on the Vulkan Indium's internals, is
+// built; without it (the native AGX Indium) a layer presents through its
+// swapchain only.
+#if DARLING_METAL_COMPOSITED
 #include <indium/indium.private.hpp>
 #include <indium/dmabuf-export.private.hpp>
-#include <indium-kit/layer.hpp>
 #include "CAMetalZeroCopy.h"
+#else
+#include <indium/indium.hpp>
+#endif
+#include <indium-kit/layer.hpp>
 
 #include <atomic>
 #include <functional>
@@ -36,6 +44,7 @@
 
 @class CAMetalLayerInternal;
 
+#if DARLING_METAL_COMPOSITED
 // Whether the current GL context can import Vulkan semaphores (GL_EXT_semaphore_fd).
 // Without it, the compositor waits on the CPU for a drawable's rendering to finish.
 bool CAMetalDrawableGLImportsSemaphores();
@@ -117,6 +126,7 @@ public:
 	virtual bool needsExportablePresentationSemaphore() const override;
 	virtual Indium::SemaphoreExportKind presentationSemaphoreExport() const override;
 };
+#endif
 
 // What -[CAMetalDrawableInternal] needs of the object behind a drawable, whichever way the
 // layer presents: through its own images that the compositor copies from (CAMetalDrawableActual),
@@ -139,6 +149,7 @@ public:
 	virtual void reset() = 0;
 };
 
+#if DARLING_METAL_COMPOSITED
 class CAMetalDrawableActual: public CAMetalDrawableBase {
 private:
 	std::shared_ptr<CAMetalDrawableTexture> _texture = nullptr;
@@ -183,6 +194,7 @@ public:
 	virtual void release() override;
 	virtual void reset() override;
 };
+#endif
 
 // A drawable of a layer that presents to its window through a Vulkan swapchain: the image
 // belongs to the swapchain and presenting hands it to the presentation engine.
