@@ -91,7 +91,7 @@ static BOOL inputMethodHasPreeditCallbacks(XIM xim)
 
 	if (xim == NULL)
 		return NO;
-#if defined(DARLING) && defined(__arm64__)
+#if defined(DARLING) && !defined(DARLING_NATIVE_KERNEL) && defined(__arm64__)
 	// Variadic: called through a non-variadic prototype on arm64, see createInputContext().
 	char* failed = ((char* (*)(XIM, const char*, void*, void*)) XGetIMValues)(xim, XNQueryInputStyle, &styles, NULL);
 #else
@@ -111,7 +111,7 @@ static BOOL inputMethodHasPreeditCallbacks(XIM xim)
 // Sets the preedit attribute list `list` on the context. Returns whether Xlib accepted it.
 static BOOL setPreeditAttributes(XIC ic, XVaNestedList list)
 {
-#if defined(DARLING) && defined(__arm64__)
+#if defined(DARLING) && !defined(DARLING_NATIVE_KERNEL) && defined(__arm64__)
 	char* failed = ((char* (*)(XIC, const char*, void*, void*)) XSetICValues)(ic, XNPreeditAttributes, list, NULL);
 #else
 	char* failed = XSetICValues(ic, XNPreeditAttributes, list, NULL);
@@ -123,7 +123,7 @@ static BOOL setPreeditAttributes(XIC ic, XVaNestedList list)
 // The preedit attribute list that gives the four callbacks of the on-the-spot style.
 static XVaNestedList preeditCallbackList(XIMCallback callbacks[4])
 {
-#if defined(DARLING) && defined(__arm64__)
+#if defined(DARLING) && !defined(DARLING_NATIVE_KERNEL) && defined(__arm64__)
 	// Variadic, see createInputContext() below.
 	return ((XVaNestedList (*)(int, const char*, void*, const char*, void*, const char*, void*, const char*, void*, void*))
 		XVaCreateNestedList)(0, XNPreeditStartCallback, &callbacks[0], XNPreeditDoneCallback, &callbacks[1],
@@ -148,10 +148,11 @@ static XIC createInputContext(XIM xim, Window window, XIMCallback callbacks[4], 
 		// (XSetICValues() names XNPreeditAttributes as the failed attribute), which leaves a context whose
 		// composition nobody shows.
 		XVaNestedList list = preeditCallbackList(callbacks);
-#if defined(DARLING) && defined(__arm64__)
+#if defined(DARLING) && !defined(DARLING_NATIVE_KERNEL) && defined(__arm64__)
 		// XCreateIC() is variadic and lives in the native (Linux) libX11. Darwin arm64 passes variadic arguments on
 		// the stack, Linux arm64 in registers, so call it through a non-variadic prototype: the arguments that do
-		// not fit the registers are on the stack in both.
+		// not fit the registers are on the stack in both. On a native Darwin kernel (DARLING_NATIVE_KERNEL)
+		// libX11 is a Mach-O library with Apple's convention, and the plain variadic call is the right one.
 		ic = ((XIC (*)(XIM, const char*, long, const char*, Window, const char*, Window, const char*, void*, void*)) XCreateIC)(
 			xim,
 			XNInputStyle, (long) (XIMPreeditCallbacks | XIMStatusNothing),
@@ -176,7 +177,7 @@ static XIC createInputContext(XIM xim, Window window, XIMCallback callbacks[4], 
 	}
 
 	// Without the callbacks the composition would be invisible: use the input method's own.
-#if defined(DARLING) && defined(__arm64__)
+#if defined(DARLING) && !defined(DARLING_NATIVE_KERNEL) && defined(__arm64__)
 	return ((XIC (*)(XIM, const char*, long, const char*, Window, const char*, Window, void*)) XCreateIC)(
 		xim,
 		XNInputStyle, (long) (XIMPreeditNothing | XIMStatusNothing),
@@ -337,7 +338,7 @@ static void preeditCaretCallback(XIC ic, XPointer clientData, XPointer callData)
 	// The bottom-left corner of the caret rectangle: the baseline side, in X's device pixels.
 	XPoint point = { (short) lround(rect.origin.x * scale), (short) lround((rect.origin.y + rect.size.height) * scale) };
 	// Only some styles take a spot; the error for one that does not is of no interest.
-#if defined(DARLING) && defined(__arm64__)
+#if defined(DARLING) && !defined(DARLING_NATIVE_KERNEL) && defined(__arm64__)
 	XVaNestedList list = ((XVaNestedList (*)(int, const char*, void*, void*))
 		XVaCreateNestedList)(0, XNSpotLocation, &point, NULL);
 #else

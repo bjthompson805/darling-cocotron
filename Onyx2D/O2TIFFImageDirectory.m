@@ -76,7 +76,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // from registers, so libtiff would dereference whatever was in x2. Calling
 // through a prototype with fixed arguments puts the pointer in x2 on arm64.
 // The X11 backend does the same for XCreateIC().
-#if defined(DARLING) && defined(__arm64__)
+// On a native Darwin kernel (DARLING_NATIVE_KERNEL) libtiff is built as a Mach-O
+// library with Apple's convention, so the plain variadic call is the right one:
+// the cast would leave the pointer in x2 while libtiff's va_arg reads the stack.
+#if defined(DARLING) && !defined(DARLING_NATIVE_KERNEL) && defined(__arm64__)
 static int O2TIFFGetUInt32Field(TIFF *tif, uint32 tag, uint32 *value) {
     return ((int (*)(TIFF *, uint32, uint32 *)) TIFFGetField)(tif, tag, value);
 }
